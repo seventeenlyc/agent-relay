@@ -138,7 +138,7 @@ test('adapter-spi: CodexAdapter implements AgentRelayAdapter interface', async (
   assert.strictEqual(quiescence, 'quiescent');
 
   const authSuccess = await adapter.authorizeExecution('sess-spi-codex', 2, 'TOKEN_CODEX_SPI');
-  assert.strictEqual(authSuccess, true);
+  assert.strictEqual(authSuccess, false, 'a drained predecessor cannot regain execution authorization');
 
   const interrupted = await adapter.interruptOwned('sess-spi-codex');
   assert.strictEqual(interrupted, true);

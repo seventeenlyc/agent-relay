@@ -11,7 +11,7 @@ export const inject = ['sessions'];
 
 export const pluginManifest = Object.freeze({
   id: 'agent-relay-claude',
-  version: '0.1.0',
+  version: '0.1.4',
   protocolVersion: 1,
   target: 'claude'
 });
@@ -830,7 +830,7 @@ export function startMcpStdioServer(input = process.stdin, output = process.stdo
           result: {
             protocolVersion: '2024-11-05',
             capabilities: { tools: {} },
-            serverInfo: { name: 'agent-relay-claude', version: '0.1.0' }
+            serverInfo: { name: 'agent-relay-claude', version: '0.1.4' }
           }
         });
       } else if (method === 'tools/list') {
@@ -917,6 +917,6 @@ export async function createRuntime({ cwd, dataDir, claudeBinPath, runner, runne
   };
 }
 
-if (process.argv.includes('--mcp-stdio')) {
+if (process.argv.includes('--mcp-stdio') && process.argv[1] && import.meta.url === pathToFileURL(fs.realpathSync(process.argv[1])).href) {
   startMcpStdioServer();
 }

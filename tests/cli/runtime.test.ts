@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { fileURLToPath } from 'node:url';
-import { createBuiltInRuntime, loadDshRuntime } from '../../packages/cli/src/runtime.ts';
+import { createBuiltInRuntime, loadCodexRuntime, loadDshRuntime } from '../../packages/cli/src/runtime.ts';
 import { CodexAdapter } from '../../packages/adapters/codex/src/codex-adapter.ts';
 import { CodexProcessRunner } from '../../packages/adapters/codex/src/runner.ts';
 import { ClaudeAdapter } from '../../packages/adapters/claude/src/claude-adapter.ts';
@@ -20,7 +20,8 @@ test('runtime factory: maps codex to CodexAdapter and Codex handshake coordinato
     })
   });
 
-  assert.ok(runtime.adapter instanceof CodexAdapter);
+  assert.equal(runtime.adapter.capabilities().level, 'L3');
+  assert.equal(typeof runtime.adapter.createFresh, 'function');
   assert.strictEqual(runtime.adapterName, 'codex');
   assert.strictEqual(runtime.adapter.capabilities().level, 'L3');
   assert.strictEqual(
@@ -45,6 +46,26 @@ test('runtime factory: maps claude to ClaudeAdapter and Claude handshake coordin
   assert.strictEqual(
     runtime.createCoordinator({ stateMachine: {} as any, leaseManager: {} as any, workspaceKey: 'ws', runId: 'run' }).constructor.name,
     'TwoPhaseHandshakeCoordinator'
+  );
+  await runtime.shutdown();
+});
+
+test('runtime factory: loads and validates the native Codex plugin runtime', async () => {
+  const pluginPath = fileURLToPath(new URL('../../integrations/codex-plugin.mjs', import.meta.url));
+  const runtime = await loadCodexRuntime(pluginPath, {
+    cwd: process.cwd(),
+    dataDir: process.cwd(),
+    runner: new CodexProcessRunner({
+      binPath: process.execPath,
+      extraArgsPrefix: [MOCK_CODEX_PATH]
+    })
+  });
+
+  assert.equal(runtime.adapter.capabilities().level, 'L3');
+  assert.strictEqual(runtime.adapterName, 'codex');
+  assert.strictEqual(
+    runtime.createCoordinator({ stateMachine: {} as any, leaseManager: {} as any, workspaceKey: 'ws', runId: 'run' }).constructor.name,
+    'CodexHandshakeCoordinator'
   );
   await runtime.shutdown();
 });

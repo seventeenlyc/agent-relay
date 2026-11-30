@@ -2,6 +2,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
+import {normalizeWorkspaceKey} from '../workspace/key.ts';
 
 export const SCHEMA_VERSION = '1';
 
@@ -12,6 +13,10 @@ export interface RelayDatabaseOptions {
 }
 
 const SCHEMA_STATEMENTS: string[] = [
+  `CREATE TABLE IF NOT EXISTS codex_supervisors (
+    run_id TEXT PRIMARY KEY, workspace_key TEXT NOT NULL UNIQUE,
+    owner_token TEXT NOT NULL, pid INTEGER NOT NULL, created_at INTEGER NOT NULL
+  )`,
   `CREATE TABLE IF NOT EXISTS schema_meta (
     key   TEXT PRIMARY KEY,
     value TEXT NOT NULL
@@ -186,6 +191,21 @@ export class RelayDatabase {
   }
 
   public migrate(): void {
+    const hasRuns=this.handle.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name='runs'").get();
+    if(hasRuns){
+      const legacy=this.handle.prepare("SELECT * FROM runs WHERE workspace_key='ws-relay-codex'").all() as Array<Record<string,any>>;
+      if(legacy.length){
+        if(this.dbPath!==':memory:')this.handle.exec("VACUUM INTO '"+(this.dbPath+'.legacy-backup-'+Date.now()+'.sqlite').replaceAll("'","''")+"'");
+        this.transaction(()=>{
+          for(const run of legacy){
+            const key=normalizeWorkspaceKey(run.workspace_path);
+            const conflict=this.handle.prepare("SELECT run_id FROM runs WHERE workspace_key=? AND run_id<>? AND state NOT IN ('COMPLETED','CANCELLED','DISABLED')").get(key,run.run_id);
+            const active=!['COMPLETED','CANCELLED','DISABLED'].includes(run.state);
+            this.handle.prepare('UPDATE runs SET workspace_key=?,state=?,blocked_reason=? WHERE run_id=?').run(conflict&&active?key+'#legacy-conflict:'+run.run_id:key,active?'RECOVERY_REQUIRED':run.state,active?'legacy_codex_requires_explicit_recovery':run.blocked_reason,run.run_id);
+          }
+        });
+      }
+    }
     for (const statement of SCHEMA_STATEMENTS) {
       this.handle.exec(statement);
     }

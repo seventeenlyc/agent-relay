@@ -1,4 +1,7 @@
 import { spawn, type ChildProcess } from 'node:child_process';
+import fs from 'node:fs';
+import path from 'node:path';
+import os from 'node:os';
 import readline from 'node:readline';
 import type {
   JsonRpcRequest,
@@ -25,6 +28,33 @@ interface PendingRequest {
 
 const MAX_BUFFER_LINES = 500;
 
+function npmExecutable(prefix: string): string | undefined {
+  const targets: Partial<Record<NodeJS.Architecture, string>> = { x64: 'x86_64', arm64: 'aarch64' };
+  const triple = targets[process.arch];
+  if (!triple) return undefined;
+  const binary = path.join(prefix, 'node_modules/@openai/codex/node_modules/@openai',
+    'codex-win32-' + process.arch, 'vendor', triple + '-pc-windows-msvc', 'bin/codex.exe');
+  return fs.existsSync(binary) ? binary : undefined;
+}
+
+export function resolveCodexExecutable(customBinPath?: string): string | undefined {
+  const explicit = customBinPath?.trim() || process.env.CODEX_BIN_PATH?.trim();
+  if (explicit) return path.resolve(explicit);
+  if (process.platform !== 'win32') return undefined;
+  for (const entry of (process.env.PATH ?? '').split(path.delimiter)) {
+    const dir = entry.replace(/^"|"$/g, '');
+    if (!path.isAbsolute(dir)) continue;
+    const native = path.join(dir, 'codex.exe');
+    if (fs.existsSync(native)) return native;
+    if (fs.existsSync(path.join(dir, 'codex.cmd'))) {
+      const binary = npmExecutable(dir);
+      if (binary) return binary;
+    }
+  }
+  const appData = process.env.APPDATA || path.join(os.homedir(), 'AppData', 'Roaming');
+  return npmExecutable(path.join(appData, 'npm'));
+}
+
 export class CodexProcessRunner {
   private readonly binPath: string;
   private readonly extraArgsPrefix: string[];
@@ -45,12 +75,31 @@ export class CodexProcessRunner {
   private events: JsonRpcNotification[] = [];
 
   constructor(options: CodexProcessRunnerOptions = {}) {
-    this.binPath = options.binPath || process.env.CODEX_BIN_PATH || 'codex';
-    this.extraArgsPrefix = options.extraArgsPrefix || ['app-server', '--stdio'];
+    const configuredBinPath = options.binPath?.trim() || process.env.CODEX_BIN_PATH?.trim();
+    if (configuredBinPath) {
+      if (!path.isAbsolute(configuredBinPath)) {
+        throw new Error('Codex binary path must be absolute; set --codex-bin or CODEX_BIN_PATH to the full path of codex.exe');
+      }
+      if (process.platform === 'win32' && path.extname(configuredBinPath).toLowerCase() !== '.exe') {
+        throw new Error('On Windows, Agent Relay must launch the native codex.exe executable, not a .cmd or PowerShell shim');
+      }
+      if (!fs.existsSync(configuredBinPath)) {
+        throw new Error(`Codex executable does not exist: ${configuredBinPath}`);
+      }
+      this.binPath = configuredBinPath;
+    } else {
+      this.binPath = resolveCodexExecutable() ?? (process.platform === 'win32' ? 'codex.exe' : 'codex');
+    }
+    this.extraArgsPrefix = options.extraArgsPrefix || ['app-server'];
     this.cwd = options.cwd || process.cwd();
-    this.env = options.env || {};
+    this.env = { ...options.env };
     this.onStderrCallback = options.onStderr;
     this.startupGracePeriodMs = options.startupGracePeriodMs ?? 250;
+  }
+
+  public setEnvironment(overrides:Record<string,string>):void {
+    if(this.isRunning())throw new Error('Cannot change the environment of an already running Codex process');
+    Object.assign(this.env,overrides);
   }
 
   public start(): Promise<void> {
@@ -66,7 +115,8 @@ export class CodexProcessRunner {
         const proc = spawn(this.binPath, this.extraArgsPrefix, {
           cwd: this.cwd,
           env: { ...process.env, ...this.env },
-          stdio: ['pipe', 'pipe', 'pipe']
+          stdio: ['pipe', 'pipe', 'pipe'],
+          windowsHide: process.platform === 'win32'
         });
 
         this.process = proc;
@@ -111,7 +161,7 @@ export class CodexProcessRunner {
           if (!settled) {
             settled = true;
             clearTimeout(initTimer);
-            reject(err);
+            reject(this.describeSpawnError(err));
           }
         });
 
@@ -152,10 +202,11 @@ export class CodexProcessRunner {
     return this.startPromise;
   }
 
+  public getPid(): number | undefined {return this.process?.pid;}
+
   public isRunning(): boolean {
     return (
       this.process !== null &&
-      !this.process.killed &&
       this.process.exitCode === null &&
       this.process.signalCode === null
     );
@@ -221,7 +272,7 @@ export class CodexProcessRunner {
     }
 
     const proc = this.process;
-    return new Promise((resolve) => {
+    return new Promise((resolve, reject) => {
       let resolved = false;
       let forceTimer: NodeJS.Timeout | null = null;
 
@@ -259,7 +310,10 @@ export class CodexProcessRunner {
             proc.kill('SIGKILL');
           }
         } catch {}
-        finish();
+        forceTimer = setTimeout(() => {
+          proc.removeListener('close', finish);proc.removeListener('exit', finish);
+          reject(new Error('Owned Codex process exit could not be confirmed'));
+        }, 2000);
       }, 500);
       if (typeof forceTimer.unref === 'function') {
         forceTimer.unref();
@@ -267,9 +321,9 @@ export class CodexProcessRunner {
 
       try {
         proc.kill('SIGTERM');
-      } catch {
-        finish();
-        return;
+      } catch (error) {
+        if (proc.exitCode !== null || proc.signalCode !== null) finish();
+        else {if(forceTimer)clearTimeout(forceTimer);reject(error);}
       }
     });
   }
@@ -350,5 +404,14 @@ export class CodexProcessRunner {
     this.pendingRequests.clear();
     this.process = null;
     this.startPromise = null;
+  }
+
+  private describeSpawnError(error: NodeJS.ErrnoException): Error {
+    if (error.code === 'ENOENT') {
+      return new Error(
+        `Could not find the Codex CLI executable '${this.binPath}'. Pass --codex-bin=<absolute path to codex.exe> or set CODEX_BIN_PATH.`
+      );
+    }
+    return error;
   }
 }

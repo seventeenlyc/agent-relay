@@ -66,6 +66,20 @@ function setup(options: {
   return { db, store, adapter, notifier, controller, config, dataDir, dbPath };
 }
 
+test('engine: persists adapter turn evidence on quiescence failure', async () => {
+  const diagnostic = { threadId: 'thread-failed', activeTurnId: 'turn-failed', stderr: ['provider error'] };
+  const adapter = new ScriptedAdapter({ quiescenceOverrides: { 'run-engine-1-s1': 'error' } });
+  Object.assign(adapter, { getSessionDiagnostics: () => diagnostic });
+  const { db, store, controller, config } = setup({ adapter });
+  try {
+    controller.startRun(config);
+    assert.equal((await controller.tick()).kind, 'recovery_required');
+    const event = store.listEvents(config.runId, 0).find(event => event.type === 'recovery_required');
+    assert.deepEqual(event?.payload.diagnostics, diagnostic);
+    assert.equal(store.listEvents(config.runId, 0).filter(event => event.type === 'unit_completed').length, 0);
+  } finally { db.close(); }
+});
+
 test('engine: startRun persists the run, the immutable human input and the initial snapshot', () => {
   const { db, store, controller, config, dataDir } = setup();
   const run = controller.startRun(config);

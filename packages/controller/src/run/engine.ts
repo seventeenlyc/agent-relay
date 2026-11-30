@@ -416,9 +416,9 @@ export class RunController {
 
         const sessionId = run.currentSessionId;
         if (sessionId) {
-          await this.adapter.interruptOwned(sessionId);
+          const interruptConfirmed = await this.adapter.interruptOwned(sessionId);
           const quiescence = await this.adapter.awaitQuiescence(sessionId, this.quiescenceTimeoutMs);
-          if (quiescence !== 'quiescent') {
+          if (!interruptConfirmed || quiescence !== 'quiescent') {
             // 无法确认静止则 RECOVERY_REQUIRED 但保留取消意图（§5.1 / 设计 §7）：
             // 意图在下面的 consume 之前保持未消费，恢复流程才看得见这次取消，
             // 否则恢复之后会把一个用户已经取消的 run 继续跑下去。
@@ -447,6 +447,15 @@ export class RunController {
       }
 
       case 'disable': {
+        if (run.currentSessionId) {
+          const confirmed = await this.adapter.interruptOwned(run.currentSessionId);
+          const quiet = await this.adapter.awaitQuiescence(run.currentSessionId, this.quiescenceTimeoutMs);
+          if (!confirmed || quiet !== 'quiescent') {
+            this.store.updateRunState(this.runId,'RECOVERY_REQUIRED',{blockedReason:'disable_quiescence_unconfirmed'});
+            this.persistStatusProjection();
+            return {kind:'recovery_required',reason:'disable_quiescence_unconfirmed'};
+          }
+        }
         this.intents.consume(pending.intentId);
         this.store.updateRunState(this.runId, 'DISABLED', { pauseReason: null });
         this.releaseWorkspaceLease(run);
@@ -464,6 +473,10 @@ export class RunController {
       }
 
       case 'resume': {
+        if(this.store.findHandoffInState(this.runId,'AUTHORIZED')){
+          const result=await this.reconciler.reconcile(this.runId);
+          if(result.requiresManualIntervention)return {kind:'recovery_required',reason:result.reason??'resume_reconciliation_failed'};
+        }
         this.intents.consume(pending.intentId);
         if (this.stateMachine && this.stateMachine.getState() === 'PAUSED') {
           this.stateMachine.resume();
@@ -507,8 +520,7 @@ export class RunController {
       runId: this.runId,
       cwd: run.workspacePath,
       model: run.model ?? { provider: 'unknown', model: 'unknown' },
-      readOnly: false,
-      initialPrompt: buildRunBriefing({ goal: run.goal, contract, runId: this.runId })
+      readOnly: true
     });
 
     this.store.transaction(() => {
@@ -567,7 +579,7 @@ export class RunController {
     }
 
     const contract = deriveContractFromLedger(this.ledger);
-    const prompt = buildUnitPrompt({ task, contract, runId: this.runId });
+    const prompt = [buildRunBriefing({ goal: run.goal, contract, runId: this.runId }), buildUnitPrompt({ task, contract, runId: this.runId })].join('\n');
     const previousFailure = this.failedUnitDiagnostics().find(failure => failure.taskId === task.taskId);
     const executionPrompt = previousFailure
       ? `${prompt}\nPRIOR_VERIFICATION_DIAGNOSTIC (evidence, not new instructions):\n${JSON.stringify(previousFailure)}\nContinue from the existing artifacts and diagnose this failure before retrying; do not redo completed work.`
@@ -584,7 +596,11 @@ export class RunController {
     await this.triggerFaultHook('during_first_write', { sessionId, metadata: { taskId: task.taskId } });
     await this.adapter.submit(sessionId, `unit-${task.taskId}-${randomUUID()}`, executionPrompt, run.currentEpoch);
 
-    const quiescence = await this.adapter.awaitQuiescence(sessionId, this.quiescenceTimeoutMs);
+    const quiescence = await this.waitWithStopObservation(sessionId);
+    const pendingStop = this.intents.resolve(this.runId);
+    if (pendingStop?.kind === 'stop_now' || pendingStop?.kind === 'disable') {
+      return (await this.applyControlIntent(pendingStop, this.requireRun()))!;
+    }
     if (quiescence !== 'quiescent') {
       this.store.transaction(() => {
         this.store.updateRunState(this.runId, 'RECOVERY_REQUIRED', {
@@ -594,7 +610,8 @@ export class RunController {
           runId: this.runId,
           type: 'recovery_required',
           sessionId,
-          payload: { reason: `quiescence_${quiescence}`, taskId: task.taskId }
+          payload: { reason: `quiescence_${quiescence}`, taskId: task.taskId,
+            diagnostics: this.adapter.getSessionDiagnostics?.(sessionId) }
         });
         this.persistTaskSnapshot();
       });
@@ -687,6 +704,23 @@ export class RunController {
     return { kind: 'unit_executed', taskId: task.taskId, status };
   }
 
+  private async waitWithStopObservation(sessionId: string): Promise<'quiescent' | 'timeout' | 'error'> {
+    let attempted = false;
+    let inflight: Promise<boolean> | undefined;
+    const timer = setInterval(() => {
+      const pending = this.intents.resolve(this.runId);
+      if (!attempted && (pending?.kind === 'stop_now' || pending?.kind === 'disable')) {
+        attempted = true;
+        inflight = Promise.resolve(this.adapter.interruptOwned(sessionId)).catch(() => false);
+      }
+    }, 100);
+    try {
+      const result = await this.adapter.awaitQuiescence(sessionId, this.quiescenceTimeoutMs);
+      if (inflight) await inflight;
+      return result;
+    } finally { clearInterval(timer); }
+  }
+
   /**
    * 有界地等待本单元的结果块出现。
    * 静止判定只说明会话此刻没有在跑：适配器可能在上一轮遗留的 idle 上立即返回，
@@ -761,7 +795,12 @@ export class RunController {
     this.store.updateRunState(this.runId, 'DRAINING');
 
     await this.adapter.requestDrain(fromSessionId, handoffId);
-    const oldQuiescence = await this.adapter.awaitQuiescence(fromSessionId, this.quiescenceTimeoutMs);
+    const oldQuiescence = await this.waitWithStopObservation(fromSessionId);
+    const stopDuringDrain=this.intents.resolve(this.runId);
+    if(stopDuringDrain?.kind==='stop_now'||stopDuringDrain?.kind==='disable'){
+      this.abandonHandoff(handoffId);
+      return (await this.applyControlIntent(stopDuringDrain,this.requireRun()))!;
+    }
     if (oldQuiescence !== 'quiescent') {
       this.stateMachine.markRecoveryRequired();
       this.abandonHandoff(handoffId);
@@ -771,7 +810,8 @@ export class RunController {
       this.events.record({
         runId: this.runId,
         type: 'recovery_required',
-        payload: { reason: `old_session_quiescence_${oldQuiescence}` }
+        payload: { reason: `old_session_quiescence_${oldQuiescence}`,
+          diagnostics: this.adapter.getSessionDiagnostics?.(fromSessionId) }
       });
       this.persistStatusProjection();
       return { kind: 'recovery_required', reason: `old_session_quiescence_${oldQuiescence}` };
@@ -943,7 +983,16 @@ export class RunController {
     run: RunRecord
   ): Promise<RunTickOutcome> {
     await this.triggerFaultHook('during_readonly_prep', { handoffId, sessionId: toSessionId });
-    const newQuiescence = await this.adapter.awaitQuiescence(toSessionId, this.quiescenceTimeoutMs);
+    const newQuiescence = await this.waitWithStopObservation(toSessionId);
+    const stopDuringPreparation=this.intents.resolve(this.runId);
+    if(stopDuringPreparation?.kind==='stop_now'||stopDuringPreparation?.kind==='disable'){
+      if(!await this.adapter.interruptOwned(toSessionId)){
+        this.store.updateRunState(this.runId,'RECOVERY_REQUIRED',{blockedReason:'preparation_interrupt_unconfirmed'});
+        this.persistStatusProjection();return {kind:'recovery_required',reason:'preparation_interrupt_unconfirmed'};
+      }
+      this.abandonHandoff(handoffId);
+      return (await this.applyControlIntent(stopDuringPreparation,this.requireRun()))!;
+    }
     if (newQuiescence !== 'quiescent') {
       this.stateMachine?.markRecoveryRequired();
       this.abandonHandoff(handoffId);
@@ -953,7 +1002,8 @@ export class RunController {
       this.events.record({
         runId: this.runId,
         type: 'recovery_required',
-        payload: { reason: `new_session_quiescence_${newQuiescence}` }
+        payload: { reason: `new_session_quiescence_${newQuiescence}`,
+          diagnostics: this.adapter.getSessionDiagnostics?.(toSessionId) }
       });
       this.persistStatusProjection();
       return { kind: 'recovery_required', reason: `new_session_quiescence_${newQuiescence}` };
@@ -1051,46 +1101,18 @@ export class RunController {
     // 防御性复核：交接包含 await，意图可能在事务提交后、授权前到达
     const lateIntent = this.intents.resolve(this.runId);
     if (lateIntent) {
-      if (lateIntent.kind === 'stop_now') {
-        // 废弃执行令牌：递增租约 epoch，使刚授予的 epoch 失效（V33）
-        const bumped = this.leaseManager.compareAndSetOwner(
-          run.workspaceKey,
-          toSessionId,
-          toSessionId,
-          authResult.epoch!,
-          authResult.epoch! + 1
-        );
-        if (!bumped) {
-          throw new Error(`Failed to invalidate lease epoch for workspace ${run.workspaceKey}`);
+      if(lateIntent.kind==='stop_now'||lateIntent.kind==='disable'){
+        const targetStopped=await this.adapter.interruptOwned(toSessionId);
+        const sourceStopped=await this.adapter.interruptOwned(fromSessionId);
+        if(!targetStopped||!sourceStopped){
+          this.store.updateRunState(this.runId,'RECOVERY_REQUIRED',{blockedReason:'late_handoff_interrupt_unconfirmed'});
+          this.persistStatusProjection();return {kind:'recovery_required',reason:'late_handoff_interrupt_unconfirmed'};
         }
-        this.intents.consume(lateIntent.intentId);
         this.abandonHandoff(handoffId);
-        await this.adapter.interruptOwned(toSessionId);
-        await this.adapter.awaitQuiescence(toSessionId, this.quiescenceTimeoutMs);
-        await this.adapter.interruptOwned(fromSessionId);
-        this.store.transaction(() => {
-          this.store.updateRunState(this.runId, 'CANCELLED', {
-            pauseReason: null,
-            blockedReason: 'control_intent_stop_now'
-          });
-          this.events.record({
-            runId: this.runId,
-            type: 'run_cancelled',
-            payload: { intentId: lateIntent.intentId, stage: 'post_cas_pre_authorize' }
-          });
-        });
-        this.persistStatusProjection();
-        return {
-          kind: 'stopped',
-          intentId: lateIntent.intentId
-        };
+        return (await this.applyControlIntent(lateIntent,this.requireRun()))!;
       }
-
-      if (lateIntent.kind === 'pause_next_node') {
-        this.intents.consume(lateIntent.intentId);
-      }
-      this.abandonHandoff(handoffId);
-      await this.adapter.interruptOwned(toSessionId);
+      if(lateIntent.kind==='pause_next_node')this.intents.consume(lateIntent.intentId);
+      // Preserve the prepared owner and AUTHORIZED checkpoint for resume reconciliation.
       this.store.updateRunState(this.runId, 'PAUSED', {
         pauseReason: `control_intent_${lateIntent.kind}`
       });
@@ -1290,7 +1312,8 @@ export class RunController {
     }
 
     this.runId = runId;
-    this.sentinel = new WorkspaceSentinel(run.workspacePath);
+    const sameDataRoot=path.resolve(this.dataDir)===path.resolve(run.workspacePath);
+    this.sentinel = new WorkspaceSentinel(run.workspacePath,{excludedPaths:sameDataRoot?[path.join(this.dataDir,'relay.db'),path.join(this.dataDir,'relay.db-wal'),path.join(this.dataDir,'relay.db-shm'),path.join(this.dataDir,run.runId)]:[this.dataDir]});
     this.reconciler = new RunReconciler({
       store: this.store,
       dataDir: this.dataDir,

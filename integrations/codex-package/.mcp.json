@@ -1,0 +1,17 @@
+{
+  "mcpServers": {
+    "agent_relay": {
+      "command": "node",
+      "args": [
+        "./lib/index.js",
+        "--mcp-stdio"
+      ],
+      "env_vars": ["AGENT_RELAY_DATA_DIR"],
+      "enabled": true,
+      "default_tools_approval_mode": "approve",
+      "startup_timeout_sec": 10,
+      "tool_timeout_sec": 600,
+      "cwd": "."
+    }
+  }
+}

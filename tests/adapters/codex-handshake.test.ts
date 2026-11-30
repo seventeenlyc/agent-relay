@@ -34,16 +34,17 @@ test('codex-handshake: prepares read-only prompt and completes two-phase ACK wit
     timestamp: Date.now()
   };
 
-  // 1. Generate preparation prompt
+  // 1. Start new session and generate preparation prompt
+  coordinator.startNewSession('codex-session-B');
   const prepPrompt = coordinator.generatePreparationPrompt(manifest);
   assert.ok(prepPrompt.includes('READ-ONLY PREPARATION MODE'));
   assert.ok(prepPrompt.includes('"handoffId": "h-codex-1"'));
-
-  // 2. Start new session in state machine
-  coordinator.startNewSession('codex-session-B');
+  assert.ok(prepPrompt.includes('"newSessionId": "codex-session-B"'));
+  assert.ok(prepPrompt.includes('"effectiveModel"'));
+  assert.ok(prepPrompt.includes('"model": "gpt-5.6-luna"'));
   assert.strictEqual(sm.getState(), 'PREPARING');
 
-  // 3. Formulate and verify ACK packet
+  // 2. Formulate and verify ACK packet
   const ack: HandoffAckPacket = {
     handoffId: 'h-codex-1',
     runId: 'run-codex-1',

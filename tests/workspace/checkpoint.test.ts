@@ -1,6 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import os from 'node:os';
+import fs from 'node:fs';
+import path from 'node:path';
 import { WorkspaceSentinel } from '../../packages/controller/src/workspace/sentinel.ts';
 import { HandoffPackager } from '../../packages/controller/src/workspace/checkpoint.ts';
 import { InputLedger } from '../../packages/controller/src/inputs/ledger.ts';
@@ -32,7 +34,8 @@ test('sentinel: protectUntrackedChanges guards baseline files from removal', () 
 });
 
 test('sentinel: fallback gracefully for non-git directory', () => {
-  const nonGitDir = os.tmpdir();
+  const nonGitDir = fs.mkdtempSync(path.join(os.tmpdir(),'relay-nongit-'));
+  test.after(() => fs.rmSync(nonGitDir,{recursive:true,force:true}));
   const sentinel = new WorkspaceSentinel(nonGitDir);
   const fp = sentinel.captureFingerprint();
   assert.strictEqual(fp.commitHash, 'UNKNOWN_COMMIT');

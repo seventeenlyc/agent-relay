@@ -186,11 +186,12 @@ test('codex-runner: caps rawLines, stderrLines, and events buffers to 500 entrie
     extraArgsPrefix: ['-e', script]
   });
 
+  try {
   await runner.start();
 
   // Wait for buffer to fill to 500
   const start = Date.now();
-  while (runner.getEvents().length < 500 && Date.now() - start < 3000) {
+  while (((runner.getEvents().at(-1)?.params as any)?.index !== 550 || runner.getStderrLines().at(-1) !== 'stderr-550') && Date.now() - start < 3000) {
     await new Promise((r) => setTimeout(r, 20));
   }
 
@@ -208,7 +209,7 @@ test('codex-runner: caps rawLines, stderrLines, and events buffers to 500 entrie
   assert.strictEqual(stderrLines[0], 'stderr-51');
   assert.strictEqual(stderrLines[499], 'stderr-550');
 
-  await runner.terminate();
+  } finally {await runner.terminate();}
 });
 
 test('codex-runner: rejects start() if process exits prematurely during startup (code 0 or non-zero)', async () => {

@@ -19,6 +19,7 @@ export interface StartArgs {
   goal: string;
   prompt: string;
   runId?: string;
+  codexBinPath?: string;
   dataDir?: string;
   tasksFile?: string;
   provider?: string;
@@ -75,6 +76,9 @@ export function parseStartArgs(argv: string[], cwd = process.cwd()): StartArgs {
         break;
       case '--run':
         parsed.runId = option.value;
+        break;
+      case '--codex-bin':
+        parsed.codexBinPath = path.resolve(option.value);
         break;
       case '--data-dir':
         parsed.dataDir = path.resolve(option.value);

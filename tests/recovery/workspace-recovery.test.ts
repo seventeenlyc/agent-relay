@@ -394,7 +394,8 @@ test('V25 acceptance: Scenario 2 & 4 - external untracked file addition and dirt
   // Human resolves the mismatch: cleans up temporary dirty changes to match baseline
   // ---------------------------------------------------------------------------
   fs.rmSync(untrackedDoc);
-  execSync('git checkout -- src/service.ts', { cwd: workspaceDir, stdio: 'ignore' });
+  // Restore exact baseline bytes: Windows Git checkout may apply CRLF conversion.
+  fs.writeFileSync(serviceFile, 'export class Service { run() { return true; } }\n', 'utf8');
 
   // Reconcile again: successfully heals to PREPARING!
   const recResult2 = await controller2.reconcile();

@@ -52,7 +52,7 @@ rl.on('line', (line) => {
         thread: threadObj,
         model,
         modelProvider: 'openai',
-        reasoningEffort: 'xhigh',
+        reasoningEffort: params?.config?.model_reasoning_effort || 'xhigh',
         cwd,
         turns: [],
         activeTurnId: null,
@@ -63,11 +63,17 @@ rl.on('line', (line) => {
         thread: threadObj,
         model,
         modelProvider: 'openai',
-        reasoningEffort: 'xhigh',
+        reasoningEffort: params?.config?.model_reasoning_effort || 'xhigh',
         cwd
       });
 
       sendNotification('thread/started', { thread: threadObj });
+    } else if (method === 'thread/name/set') {
+      const thread = threads.get(params?.threadId);
+      if (thread && typeof params?.name === 'string') {
+        thread.thread.name = params.name;
+      }
+      sendResponse(id, {});
     } else if (method === 'turn/start') {
       const thread = threads.get(params?.threadId);
       if (!thread) {
@@ -100,9 +106,9 @@ rl.on('line', (line) => {
       if (inputText.includes('READ-ONLY PREPARATION MODE')) {
         // Echo structured ACK
         try {
-          const match = inputText.match(/\{[\s\S]*"handoffId"[\s\S]*\}/);
+          const match = inputText.match(/```json\s*([\s\S]*?)```/);
           if (match) {
-            const manifest = JSON.parse(match[0]);
+            const manifest = JSON.parse(match[1]);
             const ack = {
               handoffId: manifest.handoffId,
               runId: manifest.runId,
@@ -118,7 +124,7 @@ rl.on('line', (line) => {
         } catch {
           replyDelta = 'ACK_GENERATION_FAILED';
         }
-      } else if (inputText.includes('EXECUTION_AUTHORIZED')) {
+      } else if (inputText.includes('EXECUTION_AUTHORIZED') && !inputText.includes('TASK_ID:')) {
         replyDelta = 'TASK_COMPLETED_SUCCESS';
       } else if (inputText.includes('echo:')) {
         replyDelta = inputText.replace('echo:', '').trim();

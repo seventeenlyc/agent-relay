@@ -7,15 +7,37 @@ import { promisify } from 'node:util';
 
 const run = promisify(execFile);
 
+export function sanitizeNestedClaudeEnv(baseEnv = process.env) {
+  const env = { ...baseEnv };
+  for (const key of ['CLAUDECODE', 'CLAUDE_CODE_SESSION_ID', 'CLAUDE_CODE_MESSAGING_SOCKET',
+    'CLAUDE_CODE_MESSAGING_TOKEN', 'CLAUDE_CODE_CHILD_SESSION', 'CLAUDE_CODE_SESSION_ATTENDED', 'CLAUDE_PID']) delete env[key];
+  return env;
+}
+
+export function resolveClaudeExecutable(customBinPath) {
+  const explicit = customBinPath?.trim() || process.env.CLAUDE_BIN_PATH?.trim();
+  if (explicit) return path.resolve(explicit);
+  if (process.platform !== 'win32') return 'claude';
+  const local = path.join(os.homedir(), '.local', 'bin', 'claude.exe');
+  return fs.existsSync(local) ? local : 'claude.exe';
+}
+
+export function resolveClaudeProjectSlug(workspace) {
+  return path.resolve(workspace).replace(/[^a-zA-Z0-9]/g, '-');
+}
+
+export function resolveClaudeSessionFilePath(workspace, sessionId) {
+  return path.join(process.env.CLAUDE_CONFIG_DIR || path.join(os.homedir(), '.claude'),
+    'projects', resolveClaudeProjectSlug(workspace), sessionId + '.jsonl');
+}
+
 export class ClaudeSessionMaterializer {
   constructor(options = {}) { this.defaults = options; }
 
   async materializeSession(options) {
     const workspace = path.resolve(options.workspacePath || process.cwd());
     const sessionId = options.sessionId || randomUUID();
-    const local = path.join(os.homedir(), '.local', 'bin', 'claude.exe');
-    const binary = options.binPath || this.defaults.binPath || process.env.CLAUDE_BIN_PATH ||
-      (process.platform === 'win32' && fs.existsSync(local) ? local : 'claude');
+    const binary = resolveClaudeExecutable(options.binPath || this.defaults.binPath);
     const args = [...(options.extraArgsPrefix || this.defaults.extraArgsPrefix || []),
       '-p', '--output-format', 'json', '--session-id', sessionId, '--name', options.title];
     if (options.model) args.push('--model', options.model);
@@ -23,11 +45,8 @@ export class ClaudeSessionMaterializer {
     if (options.bare) args.push('--bare');
     if (options.noPersistence) args.push('--no-session-persistence');
     args.push('--', options.userMessage || options.title);
-    const env = { ...process.env };
-    for (const key of ['CLAUDECODE', 'CLAUDE_CODE_SESSION_ID', 'CLAUDE_CODE_MESSAGING_SOCKET',
-      'CLAUDE_CODE_MESSAGING_TOKEN', 'CLAUDE_CODE_CHILD_SESSION', 'CLAUDE_CODE_SESSION_ATTENDED', 'CLAUDE_PID']) delete env[key];
-    const slug = workspace.replace(/[^a-zA-Z0-9]/g, '-');
-    const sessionFilePath = path.join(process.env.CLAUDE_CONFIG_DIR || path.join(os.homedir(), '.claude'), 'projects', slug, sessionId + '.jsonl');
+    const env = sanitizeNestedClaudeEnv();
+    const sessionFilePath = resolveClaudeSessionFilePath(workspace, sessionId);
     options.onSessionStarted?.({ sessionId, sessionFilePath });
     let stdout;
     try {

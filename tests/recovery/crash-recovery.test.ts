@@ -110,7 +110,7 @@ test('V33: post-CAS stop invalidates the unconsumed epoch and survives restart',
   assert.equal(grantedEpoch, 2);
   const run = h.store.getRun('recovery')!;
   const leases = new DurableLeaseManager(h.store);
-  assert.equal(leases.getLease(run.workspaceKey)!.epoch, grantedEpoch + 1);
+  assert.equal(leases.getLease(run.workspaceKey), undefined, 'confirmed stop releases the lease');
   assert.equal(leases.compareAndSetOwner(run.workspaceKey, 'recovery-s2', 'rogue', grantedEpoch, grantedEpoch + 1), false);
   assert.equal(h.adapter.wasAuthorized('recovery-s2'), false);
   assert.equal(h.adapter.sessions.get('recovery-s2')!.readOnly, true);

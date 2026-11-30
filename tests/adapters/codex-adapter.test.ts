@@ -6,6 +6,27 @@ import { CodexProcessRunner } from '../../packages/adapters/codex/src/runner.ts'
 
 const MOCK_SERVER_PATH = fileURLToPath(new URL('../fixtures/mock-codex-app-server.mjs', import.meta.url));
 
+test('codex-adapter: negotiates experimental app-server fields', async () => {
+  const runner = new CodexProcessRunner({
+    binPath: process.execPath,
+    extraArgsPrefix: [MOCK_SERVER_PATH]
+  });
+  const originalSendRequest = runner.sendRequest.bind(runner);
+  let initializeParams: unknown;
+  runner.sendRequest = ((method: string, params?: unknown, timeoutMs?: number) => {
+    if (method === 'initialize') initializeParams = params;
+    return originalSendRequest(method, params, timeoutMs);
+  }) as typeof runner.sendRequest;
+  const adapter = new CodexAdapter({ runner });
+
+  try {
+    await adapter.createFresh({ sessionId: 'session-experimental-api', runId: 'run-experimental-api' });
+    assert.deepStrictEqual((initializeParams as any)?.capabilities, { experimentalApi: true });
+  } finally {
+    await adapter.shutdown();
+  }
+});
+
 test('codex-adapter: implements AgentRelayAdapter with L3 capability and lifecycle methods', async () => {
   const runner = new CodexProcessRunner({
     binPath: process.execPath,
@@ -54,13 +75,15 @@ test('codex-adapter: implements AgentRelayAdapter with L3 capability and lifecyc
   await adapter.awaitQuiescence('session-codex-100', 1000);
   assert.ok(adapter.getSessionOutput('session-codex-100').includes('next step'));
 
-  // Drain and authorize
+  // A drained predecessor cannot be authorized again; authorize a fresh successor.
   const drainRes = await adapter.requestDrain('session-codex-100', 'h-1');
   assert.strictEqual(drainRes, true);
 
   const authRes = await adapter.authorizeExecution('session-codex-100', 2, 'EXEC_TOKEN_888');
-  assert.strictEqual(authRes, true);
-  await adapter.awaitQuiescence('session-codex-100', 1000);
+  assert.strictEqual(authRes, false);
+  await adapter.createFresh({ sessionId: 'session-codex-101', runId: 'run-100', readOnly: true });
+  assert.strictEqual(await adapter.authorizeExecution('session-codex-101', 2, 'EXEC_TOKEN_888'), true);
+  await adapter.awaitQuiescence('session-codex-101', 1000);
 
   // Interrupt
   const interruptRes = await adapter.interruptOwned('session-codex-100');

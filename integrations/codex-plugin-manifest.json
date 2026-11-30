@@ -1,0 +1,8 @@
+{
+  "id": "agent-relay-codex",
+  "version": "0.2.0",
+  "protocolVersion": 1,
+  "target": "codex",
+  "entry": "integrations/codex-plugin.mjs",
+  "managedBy": "agent-relay"
+}

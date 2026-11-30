@@ -1,0 +1,38 @@
+{
+  "name": "agent-relay",
+  "version": "0.2.0",
+  "description": "Cross-session hierarchical task relay and silent background session materialization for Codex CLI.",
+  "author": {
+    "name": "seventeenlyc",
+    "url": "https://github.com/seventeenlyc/agent-relay"
+  },
+  "homepage": "https://github.com/seventeenlyc/agent-relay",
+  "repository": "https://github.com/seventeenlyc/agent-relay",
+  "license": "MIT",
+  "keywords": [
+    "codex",
+    "relay",
+    "handoff",
+    "multi-session",
+    "skills",
+    "workflow"
+  ],
+  "skills": "./skills/",
+  "mcpServers": "./.mcp.json",
+  "hooks": "./hooks/hooks.json",
+  "interface": {
+    "displayName": "Agent Relay",
+    "shortDescription": "Hierarchical task decomposition and silent cross-session relay for Codex",
+    "longDescription": "Decomposes complex multi-step engineering tasks into isolated background Codex threads via app-server RPC, with SQLite state persistence and automatic handoff.",
+    "developerName": "seventeenlyc",
+    "category": "Developer Tools",
+    "capabilities": [
+      "Interactive",
+      "Read",
+      "Write"
+    ],
+    "defaultPrompt": [
+      "使用 agent-relay 分阶段完成这个复杂任务，每个阶段完成后生成新的 Codex 会话继续接力。"
+    ]
+  }
+}

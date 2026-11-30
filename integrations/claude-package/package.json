@@ -1,11 +1,14 @@
 {
-  "name": "agent-relay-claude-hook",
+  "name": "agent-relay-claude",
   "version": "0.1.4",
-  "private": true,
   "description": "Agent Relay for Claude Code",
   "type": "module",
   "exports": {
-    "./topic-judge": "./lib/topic-judge.js"
+    "./topic-judge": "./lib/topic-judge.js",
+    ".": "./lib/index.js",
+    "./package.json": "./package.json",
+    "./materializer": "./lib/materializer.js",
+    "./dispatch": "./skills/handoff/scripts/dispatch.mjs"
   },
   "files": [
     ".claude-plugin",
@@ -14,10 +17,25 @@
     "skills",
     "lib",
     "README.md",
-    "LICENSE"
+    "LICENSE",
+    "bin"
   ],
   "license": "MIT",
   "engines": {
     "node": ">=22.13.0"
+  },
+  "main": "./lib/index.js",
+  "publishConfig": {
+    "registry": "https://registry.npmjs.org",
+    "access": "public"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/seventeenlyc/agent-relay.git",
+    "directory": "integrations/claude-package"
+  },
+  "bin": {
+    "agent-relay-claude-mcp": "./bin/mcp.mjs",
+    "agent-relay-claude-dispatch": "./skills/handoff/scripts/dispatch.mjs"
   }
 }

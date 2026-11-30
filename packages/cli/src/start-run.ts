@@ -15,6 +15,7 @@ export interface ExecuteStartOptions {
   dataDir: string;
   io: StartIo;
   runId?: string;
+  codexBinPath?: string;
   createRuntime?: (target: StartArgs['target'], options: RuntimeFactoryOptions) => Promise<RelayRuntime> | RelayRuntime;
 }
 
@@ -46,7 +47,8 @@ export async function executeStart(args: StartArgs, options: ExecuteStartOptions
   try {
     const runtimeOptions: RuntimeFactoryOptions = {
       cwd: args.workspace,
-      dataDir
+      dataDir,
+      codexBinPath: args.codexBinPath ?? options.codexBinPath
     };
     runtime = await (options.createRuntime
       ? options.createRuntime(args.target, runtimeOptions)

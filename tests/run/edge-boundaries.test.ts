@@ -17,6 +17,30 @@ import { normalizeWorkspaceKey } from '../../packages/controller/src/workspace/k
 function makeTempDir(prefix: string): string {
   return fs.mkdtempSync(path.join(os.tmpdir(), prefix));
 }
+test('boundaries: pause after owner CAS resumes the prepared owner without replaying completed work',async()=>{
+  const dataDir=makeTempDir('agent-relay-cas-pause-');
+  const db=new RelayDatabase({dbPath:path.join(dataDir,'relay.db')});const store=new RunStore(db);
+  const adapter=new ScriptedAdapter();let injected=false;
+  try {
+    const controller=new RunController({store,dataDir,adapter,adapterName:'claude',
+      createCoordinator:deps=>new TwoPhaseHandshakeCoordinator(deps.stateMachine,deps.leaseManager,deps.workspaceKey),
+      faultHook:async point=>{if(point==='after_owner_cas'&&!injected){injected=true;new ControlIntentLog(store).append('cas-pause','pause_next_node');}}
+    });
+    controller.startRun({runId:'cas-pause',goal:'test',workspacePath:dataDir,model:{provider:'scripted',model:'scripted'},initialUserMessage:'two units',tasks:[
+      {taskId:'u1',requirementId:'req-root',title:'One',dependencies:[]},
+      {taskId:'u2',requirementId:'req-root',title:'Two',dependencies:['u1']}
+    ]});
+    assert.equal((await controller.tick()).kind,'unit_executed');
+    assert.equal((await controller.tick()).kind,'paused');
+    assert.equal(store.getRun('cas-pause')!.state,'PAUSED');
+    assert.equal(adapter.inspectSession('cas-pause-s2')!.active,true);
+    new ControlIntentLog(store).append('cas-pause','resume');
+    for(let i=0;i<8&&store.getRun('cas-pause')!.state!=='COMPLETED';i++)await controller.tick();
+    assert.equal(store.getRun('cas-pause')!.state,'COMPLETED');assert.equal(store.listChain('cas-pause').length,2);
+    assert.equal(adapter.submitted.filter(s=>/^TASK_ID: u1$/m.test(s.content)).length,1);
+    assert.equal(adapter.created.length,2);
+  }finally{db.close();fs.rmSync(dataDir,{recursive:true,force:true});}
+});
 
 test('boundaries: unit failure keeps task in_progress and captures failure signature (V07)', async () => {
   const dataDir = makeTempDir('agent-relay-v07-');
@@ -138,11 +162,9 @@ test('boundaries: late stop intent after owner CAS invalidates execution token a
   // Verify new session was interrupted and not allowed to execute
   assert.ok(adapter.interrupted.includes('run-v33-s2'), 'new session must be interrupted when late stop arrived');
 
-  // Core invariant check: lease epoch MUST be incremented to 3 to invalidate the token issued with epoch 2!
+  // Confirmed stopping invalidates execution and releases the workspace for a new run.
   const wsKey = normalizeWorkspaceKey(dataDir);
-  const lease = store.getLeaseRow(wsKey);
-  assert.ok(lease);
-  assert.strictEqual(lease!.epoch, 3, 'lease epoch must be incremented to invalidate the execution token');
+  assert.equal(store.getLeaseRow(wsKey),undefined);
 
   db.close();
   fs.rmSync(dataDir, { recursive: true, force: true });

@@ -31,7 +31,7 @@ const USAGE = [
   '用法 (usage): agent-relay <command> [--run <id>] [--data-dir <path>] [options]',
   '',
   '命令:',
-  '  start     启动一个前台 run（--target=codex|claude|dsh，--workspace=<path>，--goal=<text>，--prompt=<text>）',
+  '  start     启动一个前台 run（--target=codex|claude|dsh，--workspace=<path>，--goal=<text>，--prompt=<text>；Codex 可用 --codex-bin 指定 codex.exe）',
   '  status    显示状态卡（--json 输出结构化结果）',
   '  chain     显示旧→新会话链',
   '  pause     在下一安全节点暂停（不创建下一执行会话）',
@@ -272,6 +272,7 @@ export async function runCli(argv: string[], deps: CliDeps = {}): Promise<number
       const startArgs = parseStartArgs(argv.slice(1));
       return executeStart(startArgs, {
         dataDir: resolveDataDir(startArgs.dataDir, env),
+        codexBinPath: startArgs.codexBinPath ?? env.CODEX_BIN_PATH,
         io,
         createRuntime: deps.startRuntimeFactory
       });

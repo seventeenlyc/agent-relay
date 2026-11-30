@@ -4,7 +4,7 @@
 
 Agent Relay 为 Claude Code、Codex CLI 和 DeepSeek Harness（DSH）提供多会话接力能力。它通过原始输入账本、任务图快照、交接校验和 CAS 租约协调不同阶段，减少长会话反复压缩后产生的需求漂移，并保留可查询的执行链。
 
-截至 **2026-10-27**，三个独立插件包均可从 npm 安装：`agent-relay-claude@0.1.0`、`@zwc_seventeen17/agent-relay-codex@0.1.1` 和 `agent-relay-dsh@0.1.1`。仓库根目录的源码 CLI 与这些宿主插件是不同入口；兼容范围见[适配版本](#适配版本)。
+三个宿主分别使用下表中的 npm 包。独立阶段接力可使用对应宿主的 dispatch 命令。
 
 ## 插件优势
 
@@ -27,11 +27,11 @@ Agent Relay 为 Claude Code、Codex CLI 和 DeepSeek Harness（DSH）提供多�
 
 | 宿主 | 安装命令 | 安装后的接入 |
 | --- | --- | --- |
-| Claude Code | `npm install -g agent-relay-claude@0.1.0` | 在 Claude Code 的 MCP 配置中使用 `agent-relay-claude-mcp --mcp-stdio`；见 [Claude 插件说明](https://www.npmjs.com/package/agent-relay-claude) |
-| Codex CLI | `npm install -g @zwc_seventeen17/agent-relay-codex@0.1.1` | MCP 命令为 `agent-relay-codex-mcp --mcp-stdio`；完整插件还需加载包内钩子并在 Codex 中信任；见 [Codex 插件说明](https://www.npmjs.com/package/@zwc_seventeen17/agent-relay-codex) |
+| Claude Code | `npm install -g agent-relay-claude@0.1.4` | 在 Claude Code 的 MCP 配置中使用 `agent-relay-claude-mcp --mcp-stdio`；见 [Claude 插件说明](https://www.npmjs.com/package/agent-relay-claude) |
+| Codex CLI | `npm install -g @zwc_seventeen17/agent-relay-codex@0.2.0` | MCP 命令为 `agent-relay-codex-mcp --mcp-stdio`；完整插件还需加载包内钩子并在 Codex 中信任；见 [Codex 插件说明](https://www.npmjs.com/package/@zwc_seventeen17/agent-relay-codex) |
 | DSH Desktop | `npm install agent-relay-dsh@0.1.1` | npm 只安装包文件，仍需由 DSH 宿主加载并启用插件；见[下方 DSH 安装说明](#dsh-desktop)和 [DSH npm 包](https://www.npmjs.com/package/agent-relay-dsh) |
 
-Claude/Codex 的全局命令需在宿主进程的 `PATH` 中可见。仅安装 npm 包不会自动写入宿主的 MCP 配置；Codex 仅配置 MCP 也不会启用生命周期钩子。三个 npm 插件建议使用 **Node.js ≥22.13.0**：Claude 0.1.0 的包清单虽然声明 ≥20，但 MCP 入口依赖 `node:sqlite`，Node 20 无法运行该入口；Node 22.13 起该模块不再需要实验性启动参数。参见 [Node.js SQLite 文档](https://nodejs.org/download/release/latest-v22.x/docs/api/sqlite.html)。
+插件需要 Node.js 22.13 或更高版本。Claude Code 用户可从仓库根目录运行 `claude plugin marketplace add . --scope user` 和 `claude plugin install agent-relay@agent-relay-local --scope user` 安装原生钩子、技能与 MCP 工具。
 
 ## 快速开始：从源码运行
 
@@ -228,8 +228,8 @@ node bin/agent-relay.mjs uninstall --target=claude --workspace=.
 | 组件 | 当前版本或历史验证环境 | 能力与兼容边界 |
 | --- | --- | --- |
 | 源码工作区 / CLI | 根 `package.json` 为 `0.1.0`；建议 Node.js 24.x | 原生 TypeScript 与 SQLite；不是已发布的全局 CLI |
-| Claude 源码适配器 / npm 插件 | 协议探针记录 Claude Code `2.1.274`；源码建议 Node 24.x；`agent-relay-claude@0.1.0` 实际需 Node ≥22.13.0 | 使用 headless `stream-json`；包清单的 Node ≥20 声明低于 MCP 入口实际要求，未确定完整功能的最低宿主版本 |
-| Codex 源码适配器 / npm 插件 | 基础协议探针记录 Codex CLI `0.144.4`；源码建议 Node 24.x；`@zwc_seventeen17/agent-relay-codex@0.1.1` 要求 Node ≥22.13.0 | 基础线程派发依赖 app-server；压缩交接需要插件钩子和宿主原生聊天创建工具，尚无统一最低宿主版本结论 |
+| Claude 插件 | Claude Code 2.1.332，Node.js ≥22.13 | 支持原生会话、任务列表、MCP 控制与话题交接 |
+| Codex 插件 | Codex CLI 0.172.0，Node.js ≥22.13 | 支持受管 app-server 阶段接力及原生生命周期钩子 |
 | DSH 发布包 | `agent-relay-dsh` **v0.1.1**；Node ≥22.13.0、DSH ≥0.2.1-rc.2 | 通过 DSH 宿主接口执行真实会话；npm 安装后仍需宿主加载，以对应包清单与验证范围为准 |
 
 探针中的宿主版本是历史测试点，不表示该版本以上的所有组合均已验收。源码、本地插件和 DSH Release 可能不包含同一组改动。`docs/delivery` 中早期的“v1.0”交付文档不能用作当前包版本依据。

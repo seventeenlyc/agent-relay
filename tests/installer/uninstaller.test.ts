@@ -40,17 +40,26 @@ test('uninstaller: removes Relay hooks while strictly preserving user-defined ho
   }
 });
 
-test('uninstaller: removes Codex anchor block while preserving user notes in AGENTS.md', async () => {
+test('uninstaller: removes Codex anchor block and .codex/config.json plugin entry while preserving user notes in AGENTS.md', async () => {
   const dir = tempDir();
   try {
     const agentsPath = path.join(dir, 'AGENTS.md');
     fs.writeFileSync(agentsPath, '# My Project\n\nUser instructions here.\n', 'utf8');
+
+    const codexConfigPath = path.join(dir, '.codex', 'config.json');
+    fs.mkdirSync(path.dirname(codexConfigPath), { recursive: true });
+    fs.writeFileSync(codexConfigPath, JSON.stringify({
+      customSetting: 'keep-me',
+      plugins: [{ id: 'user-codex-plugin', enabled: true }]
+    }, null, 2), 'utf8');
 
     const installer = new Installer();
     await installer.install({ target: 'codex', workspacePath: dir, cliScriptPath: path.join(dir, 'cli.js') });
 
     let content = fs.readFileSync(agentsPath, 'utf8');
     assert.ok(content.includes('<!-- AGENT_RELAY_START -->'));
+    let codexConfig = JSON.parse(fs.readFileSync(codexConfigPath, 'utf8'));
+    assert.strictEqual(codexConfig.plugins.length, 2);
 
     const uninstaller = new Uninstaller();
     await uninstaller.uninstall({ target: 'codex', workspacePath: dir });
@@ -58,6 +67,11 @@ test('uninstaller: removes Codex anchor block while preserving user notes in AGE
     content = fs.readFileSync(agentsPath, 'utf8');
     assert.ok(!content.includes('AGENT_RELAY_START'));
     assert.ok(content.includes('User instructions here.'));
+
+    codexConfig = JSON.parse(fs.readFileSync(codexConfigPath, 'utf8'));
+    assert.strictEqual(codexConfig.customSetting, 'keep-me');
+    assert.strictEqual(codexConfig.plugins.length, 1);
+    assert.strictEqual(codexConfig.plugins[0].id, 'user-codex-plugin');
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }

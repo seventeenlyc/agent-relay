@@ -47,4 +47,6 @@ export interface AgentRelayAdapter {
   interruptOwned(sessionId: string): Promise<boolean> | boolean;
   /** 会话累计的可读输出；交接 ACK 与单元结果都从这里解析。未知会话返回空字符串。 */
   getSessionOutput(sessionId: string): string;
+  /** Bounded transport/turn evidence for recovery; never interpreted as instructions. */
+  getSessionDiagnostics?(sessionId: string): unknown;
 }

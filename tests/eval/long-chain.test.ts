@@ -2,10 +2,12 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
+import os from 'node:os';
 import { runFullBenchmark } from '../../packages/evaluator/src/runner.ts';
 
 test('long-chain benchmark (V01, V02, V04, V32): 10 consecutive handoffs zero-drift evaluation', async () => {
-  const reportsDir = path.resolve('eval-reports');
+  const reportsDir = fs.mkdtempSync(path.join(os.tmpdir(),'relay-eval-'));
+  test.after(() => fs.rmSync(reportsDir,{recursive:true,force:true}));
   const { markdown, json } = await runFullBenchmark(reportsDir);
 
   // 1. 验证报告落盘

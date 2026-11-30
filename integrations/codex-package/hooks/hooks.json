@@ -1,0 +1,43 @@
+{
+  "description": "Track completed compactions and request a native chat handoff after three; creating a successor requires explicit user intent.",
+  "hooks": {
+    "PostCompact": [
+      {
+        "matcher": "manual|auto",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node -e \"import(require('node:url').pathToFileURL(require('node:path').join(process.env.PLUGIN_ROOT || process.env.CLAUDE_PLUGIN_ROOT,'hooks','compaction-handoff.mjs')).href).then(m=>m.runCli())\"",
+            "timeout": 15,
+            "statusMessage": "Agent Relay: record completed compaction"
+          }
+        ]
+      }
+    ],
+    "SessionStart": [
+      {
+        "matcher": "compact|resume|startup|fork",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node -e \"import(require('node:url').pathToFileURL(require('node:path').join(process.env.PLUGIN_ROOT || process.env.CLAUDE_PLUGIN_ROOT,'hooks','compaction-handoff.mjs')).href).then(m=>m.runCli())\"",
+            "timeout": 15,
+            "statusMessage": "Agent Relay: load handoff state"
+          }
+        ]
+      }
+    ],
+    "Stop": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node -e \"import(require('node:url').pathToFileURL(require('node:path').join(process.env.PLUGIN_ROOT || process.env.CLAUDE_PLUGIN_ROOT,'hooks','compaction-handoff.mjs')).href).then(m=>m.runCli())\"",
+            "timeout": 15,
+            "statusMessage": "Agent Relay: check pending handoff"
+          }
+        ]
+      }
+    ]
+  }
+}

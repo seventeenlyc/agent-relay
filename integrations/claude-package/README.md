@@ -1,4 +1,4 @@
-# Claude Code task-switch hook
+# agent-relay-claude
 
 `lib/prompt-hook.js` receives Claude Code `UserPromptSubmit` input on stdin. It keeps corrections and natural next steps in the current session while automatically handing independent tasks to a new Claude session, without requiring a topic-switch phrase.
 
@@ -6,6 +6,8 @@
 - SQLite API → “write a science-fiction novel”: independent task.
 - Couple's React gallery → cafe reservation website: independent task, even within the same technical domain.
 - Backend → frontend for the same API: continue.
+
+Install the npm commands with `npm install -g agent-relay-claude@0.1.4`. Run `agent-relay-claude-mcp --mcp-stdio` as an MCP server or `agent-relay-claude-dispatch --workspace=. --tasks=tasks.json --json` for a staged task list.
 
 ## Configuration
 

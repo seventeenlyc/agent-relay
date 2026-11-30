@@ -1,9 +1,9 @@
 #!/usr/bin/env node
 /**
- * Agent Relay DSH Multi-Session Dispatcher
+ * Agent Relay Multi-Session Dispatcher (Codex CLI & DSH Dual-Target)
  *
- * 自动在 DSH 桌面端创建、重命名、打开新会话，并通过 session/prompt 派发任务。
- * 彻底避免单窗口包揽多阶段任务，实现真正的跨会话物理隔离与自动化接力。
+ * 支持在 Codex CLI (`codex app-server --stdio` 后台静默线程) 与 DSH Desktop (`session/create` 侧边栏会话)
+ * 中自动创建独立会话、注入前台 CAS 租约并派发执行，并将跨会话父子链记录至 `relay.db`。
  */
 
 import fs from 'node:fs';
@@ -11,6 +11,11 @@ import os from 'node:os';
 import path from 'node:path';
 import { createHash, createHmac, randomUUID } from 'node:crypto';
 import { DatabaseSync } from 'node:sqlite';
+import { fileURLToPath } from 'node:url';
+import { CodexRelayDispatcher } from '../../../integrations/codex-package/skills/agent-relay/scripts/dispatch.mjs';
+import { runDispatcherCli } from '../../../integrations/codex-package/lib/pipeline.js';
+
+export { CodexRelayDispatcher };
 
 const BASE_URL = process.env.DSH_WEB_URL ?? 'http://127.0.0.1:19387';
 const AUTHORITY = new URL(BASE_URL).host;
@@ -54,7 +59,7 @@ function resolveWorkspaceId(workspacePath = process.cwd()) {
   return data?.global?.workspaceIds?.[0] ?? null;
 }
 
-export class RelayDispatcher {
+export class DshRelayDispatcher {
   constructor(workspacePath = process.cwd()) {
     this.workspacePath = path.resolve(workspacePath);
     this.workspaceId = resolveWorkspaceId(this.workspacePath);
@@ -200,21 +205,86 @@ export class RelayDispatcher {
   }
 }
 
+export class RelayDispatcher {
+  constructor(workspacePath = process.cwd(), options = {}) {
+    const target =
+      options.target ??
+      process.env.AGENT_RELAY_TARGET ??
+      (process.env.CODEX_BIN_PATH || process.env.CODEX_HOME ? 'codex' : 'dsh');
+
+    if (target === 'codex') {
+      this.impl = new CodexRelayDispatcher(workspacePath, options);
+    } else {
+      this.impl = new DshRelayDispatcher(workspacePath);
+    }
+  }
+
+  async runPipeline(stages, runId) {
+    return await this.impl.runPipeline(stages, runId);
+  }
+}
+
 // CLI 执行入口
-if (import.meta.url === `file://${process.argv[1]}`) {
-  const rawInput = process.argv[2];
+if (process.argv[1] && path.resolve(process.argv[1]) === path.resolve(fileURLToPath(import.meta.url))) {
+  let target = process.env.AGENT_RELAY_TARGET;
+  let workspacePath = process.cwd();
+  let fileArg = null;
+  let jsonFlag = false;
+  const positional = [];
+  for (const arg of process.argv.slice(2)) {
+    if (arg.startsWith('--target=')) {
+      target = arg.slice('--target='.length);
+    } else if (arg.startsWith('--workspace=')) {
+      workspacePath = arg.slice('--workspace='.length);
+    } else if (arg.startsWith('--file=')) {
+      fileArg = arg.slice('--file='.length);
+    } else if (arg === '--json') {
+      jsonFlag = true;
+    } else {
+      positional.push(arg);
+    }
+  }
+
+  if(target==='codex'){
+    process.exitCode=await runDispatcherCli(args);
+  }else{
+  const rawInput = fileArg ?? positional[0];
   if (!rawInput) {
-    console.log('Usage: node dispatch.mjs \'<stages_json_or_file>\'');
+    console.log("Usage: node dispatch.mjs [--target=codex|dsh] [--workspace=<path>] [--file=<stages.json>] [--json] '<stages_json>'");
     process.exit(1);
   }
 
-  let stages;
-  if (fs.existsSync(rawInput)) {
-    stages = JSON.parse(fs.readFileSync(rawInput, 'utf8'));
-  } else {
-    stages = JSON.parse(rawInput);
-  }
+  const parseJsonStripBom = (raw) => JSON.parse(String(raw).replace(/^\uFEFF/, ''));
+  const stages = fs.existsSync(rawInput)
+    ? parseJsonStripBom(fs.readFileSync(rawInput, 'utf8'))
+    : parseJsonStripBom(rawInput);
 
-  const dispatcher = new RelayDispatcher();
-  await dispatcher.runPipeline(stages);
+  const dispatcher = new RelayDispatcher(workspacePath, { target });
+  const res = await dispatcher.runPipeline(stages);
+  if (jsonFlag) {
+    console.log(JSON.stringify(res, null, 2));
+  } else if (res?.stages) {
+    console.log('\n📋 [Relay Result Summary JSON]:');
+    console.log(
+      JSON.stringify(
+        {
+          runId: res.runId,
+          dbPath: res.dbPath,
+          stages: res.stages.map((s) => ({
+            epoch: s.epoch,
+            title: s.title,
+            threadId: s.threadId ?? s.sessionId,
+            sessionId: s.sessionId,
+            sessionFilePath: s.sessionFilePath ?? null,
+            elapsedMs: s.elapsedMs,
+            outputChars: (s.output || '').length
+          }))
+        },
+        null,
+        2
+      )
+    );
+  }
+  process.exit(0);
+  }
 }

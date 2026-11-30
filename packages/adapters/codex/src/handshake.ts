@@ -2,6 +2,8 @@ import type { HandoffPackManifest, HandoffAckPacket } from '../../../protocol/sr
 import type { HandoffStateMachine } from '../../../controller/src/handoff/state-machine.ts';
 import type { WorkspaceLeaseManager } from '../../../controller/src/handoff/lease.ts';
 import type { HandshakeCoordinator } from '../../../protocol/src/coordinator.ts';
+import path from 'node:path';
+import {verifyStoredHandoff} from './verification.ts';
 
 export interface HandshakeResult {
   success: boolean;
@@ -14,14 +16,27 @@ export class CodexHandshakeCoordinator implements HandshakeCoordinator {
   private readonly stateMachine: HandoffStateMachine;
   private readonly leaseManager: WorkspaceLeaseManager;
   private readonly workspaceKey: string;
+  private newSessionId: string | null = null;
+  private options:{dataDir?:string;verificationScript?:string};
 
-  constructor(stateMachine: HandoffStateMachine, leaseManager: WorkspaceLeaseManager, workspaceKey: string) {
+  constructor(stateMachine: HandoffStateMachine, leaseManager: WorkspaceLeaseManager, workspaceKey: string, options:{dataDir?:string;verificationScript?:string}={}) {
     this.stateMachine = stateMachine;
     this.leaseManager = leaseManager;
     this.workspaceKey = workspaceKey;
+    this.options=options;
   }
 
   public generatePreparationPrompt(manifest: HandoffPackManifest): string {
+    const ackTemplate = {
+      handoffId: manifest.handoffId,
+      runId: manifest.runId,
+      newSessionId: this.newSessionId ?? '<current session ID>',
+      effectiveModel: manifest.targetModel,
+      verifiedInputHeadHash: '<verified input ledger head hash>',
+      verifiedTaskSnapshotHash: '<verified task snapshot hash>',
+      verifiedWorkspaceHash: '<verified workspace tree hash>',
+      ackTimestamp: 0
+    };
     return [
       '### AGENT RELAY: READ-ONLY PREPARATION MODE ###',
       'You have been spawned as a fresh relay worker. You are in READ-ONLY mode.',
@@ -30,7 +45,16 @@ export class CodexHandshakeCoordinator implements HandshakeCoordinator {
       '```json',
       JSON.stringify(manifest, null, 2),
       '```',
-      'Output your structured HandoffAckPacket verifying verifiedInputHeadHash, verifiedTaskSnapshotHash, and verifiedWorkspaceHash.',
+      ...(this.options.dataDir&&this.options.verificationScript?[
+        'Run this read-only verification command. It checks published input/task snapshots and actual workspace bytes using the controller algorithms. Use only its verified hash values in your ACK; never invent a hash. If it fails, report the failure and do not ACK.',
+        (process.platform==='win32'?'& ':'')+[process.execPath,this.options.verificationScript,path.join(this.options.dataDir,'relay.db'),manifest.runId,manifest.handoffId].map(value=>"'"+value.replaceAll("'",process.platform==='win32'?"''":"'\\''")+"'").join(' '),
+        'This preparation has no execution authorization; make no edits.'
+      ]:[]),
+      'Return exactly one fenced JSON block containing every HandoffAckPacket field shown in this template. Do not omit fields.',
+      'Use the supplied newSessionId and effectiveModel values unchanged. Replace each hash placeholder with the value you verified, and set ackTimestamp to the current Unix time in milliseconds.',
+      '```json',
+      JSON.stringify(ackTemplate, null, 2),
+      '```',
       'Once verified and approved, you will receive your EXECUTION_TOKEN to begin writing.'
     ].join('\n');
   }
@@ -41,10 +65,14 @@ export class CodexHandshakeCoordinator implements HandshakeCoordinator {
   }
 
   public startNewSession(newSessionId: string): void {
+    this.newSessionId = newSessionId;
     this.stateMachine.startNewSession(newSessionId);
   }
 
   public verifyAckAndAuthorize(manifest: HandoffPackManifest, ack: HandoffAckPacket): HandshakeResult {
+    if(this.options.dataDir){
+      try{verifyStoredHandoff(path.join(this.options.dataDir,'relay.db'),manifest.runId,manifest.handoffId);}catch(error){return {success:false,error:(error as Error).message};}
+    }
     // 1. Verify handoff ID match
     if (ack.handoffId !== manifest.handoffId) {
       return { success: false, error: 'Handoff ID mismatch' };
@@ -67,6 +95,9 @@ export class CodexHandshakeCoordinator implements HandshakeCoordinator {
         success: false,
         error: `Model mismatch: expected ${manifest.targetModel.model}, got ${ack.effectiveModel?.model}`
       };
+    }
+    if(ack.effectiveModel?.provider!==manifest.targetModel.provider||ack.effectiveModel?.effort!==manifest.targetModel.effort){
+      return {success:false,error:'Effective provider/effort mismatch'};
     }
 
     // 4. Check state machine state BEFORE attempting CAS lease transfer

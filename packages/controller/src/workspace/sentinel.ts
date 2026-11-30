@@ -1,13 +1,16 @@
 import path from 'node:path';
+import fs from 'node:fs';
 import { execSync } from 'node:child_process';
 import { computeSha256 } from '../../../protocol/src/index.ts';
 import type { WorkspaceFingerprint } from '../../../protocol/src/types.ts';
 
 export class WorkspaceSentinel {
   private workingDir: string;
+  private excludedPaths:string[];
 
-  constructor(workingDir: string) {
+  constructor(workingDir: string,options:{excludedPaths?:string[]}={}) {
     this.workingDir = path.resolve(workingDir);
+    this.excludedPaths=(options.excludedPaths??[]).map(p=>path.resolve(p));
   }
 
   public captureFingerprint(): WorkspaceFingerprint {
@@ -54,7 +57,25 @@ export class WorkspaceSentinel {
     dirtyFiles.sort();
     untrackedFiles.sort();
 
-    const treeHash = computeSha256(`${commitHash}\0${dirtyFiles.join('\0')}\0${untrackedFiles.join('\0')}`);
+    let files:string[];
+    if(commitHash!=='UNKNOWN_COMMIT'){
+      files=execSync('git ls-files -z --cached --others --exclude-standard',{cwd:this.workingDir,encoding:'utf8',stdio:['pipe','pipe','ignore']}).split('\0').filter(Boolean);
+    }else{
+      const walk=(dir:string):string[]=>fs.readdirSync(dir,{withFileTypes:true}).flatMap(e=>{
+        if(['.git','.agent-relay','node_modules'].includes(e.name))return [];
+        const file=path.join(dir,e.name);return e.isDirectory()?walk(file):[path.relative(this.workingDir,file).replaceAll('\\','/')];
+      });
+      files=walk(this.workingDir);
+    }
+    const contents=[...new Set(files)].filter(file=>!this.excludedPaths.some(excluded=>{
+      const relative=path.relative(excluded,path.resolve(this.workingDir,file));return relative===''||(!relative.startsWith('..'+path.sep)&&relative!=='..'&&!path.isAbsolute(relative));
+    })).sort().map(file=>{
+      const absolute=path.join(this.workingDir,file);
+      if(!fs.existsSync(absolute))return [file,'DELETED'];
+      const stat=fs.lstatSync(absolute);
+      return [file,stat.isSymbolicLink()?computeSha256(fs.readlinkSync(absolute)):stat.isFile()?computeSha256(fs.readFileSync(absolute)): 'DIRECTORY'];
+    });
+    const treeHash = computeSha256(JSON.stringify({commitHash,contents}));
     return {
       commitHash,
       untrackedFiles,

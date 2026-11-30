@@ -35,7 +35,7 @@ test('targets: Claude target installs SessionStart, PreCompact and Stop hooks in
   }
 });
 
-test('targets: Codex target injects anchor block into AGENTS.md', async () => {
+test('targets: Codex target injects anchor block into AGENTS.md and plugin entry into .codex/config.json', async () => {
   const dir = tempDir();
   try {
     const installer = new Installer();
@@ -52,6 +52,17 @@ test('targets: Codex target injects anchor block into AGENTS.md', async () => {
     assert.strictEqual(fs.existsSync(agentsMd), true);
     const content = fs.readFileSync(agentsMd, 'utf8');
     assert.ok(content.includes('<!-- AGENT_RELAY_START -->'));
+    assert.ok(content.includes('Hierarchical Planning Rule'));
+
+    const codexConfig = path.join(dir, '.codex', 'config.json');
+    assert.strictEqual(fs.existsSync(codexConfig), true);
+    const config = JSON.parse(fs.readFileSync(codexConfig, 'utf8'));
+    assert.ok(Array.isArray(config.plugins));
+    assert.strictEqual(config.plugins.length, 1);
+    assert.strictEqual(config.plugins[0].id, 'agent-relay');
+    assert.strictEqual(config.plugins[0].pluginId, 'agent-relay-codex');
+    assert.strictEqual(config.plugins[0].managedBy, 'agent-relay');
+    assert.match(config.plugins[0].entry, /integrations[\\/]codex-plugin\.mjs$/);
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }

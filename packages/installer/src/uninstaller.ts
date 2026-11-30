@@ -92,16 +92,39 @@ export class Uninstaller {
   private async uninstallCodex(options: UninstallOptions): Promise<UninstallResult> {
     const cleanedFiles: string[] = [];
 
-    // Workspace scope: remove AGENT_RELAY block from AGENTS.md
+    // Workspace scope: remove AGENT_RELAY block from AGENTS.md and managed entry from .codex/config.json
     if (options.workspacePath) {
       const agentsPath = path.join(options.workspacePath, 'AGENTS.md');
       const changed = this.merger.removeMarkdownBlock(agentsPath);
       if (changed) {
         cleanedFiles.push(agentsPath);
       }
+
+      const codexConfigPath = path.join(options.workspacePath, '.codex', 'config.json');
+      if (fs.existsSync(codexConfigPath)) {
+        try {
+          const raw = fs.readFileSync(codexConfigPath, 'utf8');
+          const json = JSON.parse(raw);
+          if (Array.isArray(json.plugins)) {
+            const origLen = json.plugins.length;
+            json.plugins = json.plugins.filter(
+              (p: any) => !(p.id === 'agent-relay' && (p.managedBy === 'agent-relay' || p.pluginId === 'agent-relay-codex'))
+            );
+            if (json.plugins.length !== origLen) {
+              this.merger.backupFile(codexConfigPath);
+              const tmpPath = `${codexConfigPath}.tmp`;
+              fs.writeFileSync(tmpPath, JSON.stringify(json, null, 2), 'utf8');
+              fs.renameSync(tmpPath, codexConfigPath);
+              cleanedFiles.push(codexConfigPath);
+            }
+          }
+        } catch {
+          // Skip
+        }
+      }
     }
 
-    // Global scope: remove agentRelay from ~/.codex/config.json
+    // Global scope: remove agentRelay from ~/.codex/config.json and ~/.codex/plugins/agent-relay
     if (options.global) {
       const globalConfig = path.join(os.homedir(), '.codex', 'config.json');
       if (fs.existsSync(globalConfig)) {
@@ -119,6 +142,12 @@ export class Uninstaller {
         } catch {
           // Skip
         }
+      }
+
+      const globalPluginDir = path.join(os.homedir(), '.codex', 'plugins', 'agent-relay');
+      if (fs.existsSync(globalPluginDir)) {
+        fs.rmSync(globalPluginDir, { recursive: true, force: true });
+        cleanedFiles.push(globalPluginDir);
       }
     }
 

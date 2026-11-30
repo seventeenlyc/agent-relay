@@ -1,0 +1,48 @@
+{
+  "name": "@zwc_seventeen17/agent-relay-codex",
+  "version": "0.2.0",
+  "description": "Agent Relay Codex CLI multi-session isolation, silent app-server thread materializer, and MCP control plugin",
+  "type": "module",
+  "main": "./lib/index.js",
+  "bin": {
+    "agent-relay-codex-mcp": "./bin/mcp.mjs",
+    "agent-relay-codex-dispatch": "./skills/agent-relay/scripts/dispatch.mjs"
+  },
+  "exports": {
+    ".": "./lib/index.js",
+    "./materializer": "./lib/materializer.js",
+    "./package.json": "./package.json",
+    "./pipeline": "./lib/pipeline.js",
+    "./dispatch": "./skills/agent-relay/scripts/dispatch.mjs"
+  },
+  "files": [
+    ".codex-plugin",
+    ".mcp.json",
+    "lib",
+    "skills",
+    "README.md",
+    "LICENSE",
+    "hooks",
+    "bin"
+  ],
+  "keywords": [
+    "codex",
+    "codex-cli",
+    "mcp",
+    "plugin",
+    "agent-relay"
+  ],
+  "license": "MIT",
+  "engines": {
+    "node": ">=22.13.0"
+  },
+  "publishConfig": {
+    "registry": "https://registry.npmjs.org",
+    "access": "public"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/seventeenlyc/agent-relay.git",
+    "directory": "integrations/codex-package"
+  }
+}

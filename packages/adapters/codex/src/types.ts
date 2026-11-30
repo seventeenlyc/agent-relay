@@ -56,6 +56,7 @@ export interface ThreadStartResponse {
     source?: string;
     ephemeral?: boolean;
     cwd?: string;
+    turns?: Array<TurnStartResponse['turn']>;
     [key: string]: unknown;
   };
   model: string;
