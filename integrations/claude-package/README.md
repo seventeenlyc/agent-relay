@@ -9,21 +9,14 @@
 
 ## Configuration
 
-Requires Node 20+ and Claude Code on PATH, or an explicit `CLAUDE_BIN_PATH`. Merge this entry into existing Claude settings; use the absolute hook path on your machine:
+Use Node 22.13 or later and a signed-in Claude Code CLI. From a checkout containing the marketplace catalog, install for the current user:
 
-```json
-{
-  "hooks": {
-    "UserPromptSubmit": [{
-      "hooks": [{
-        "type": "command",
-        "command": "node \"/absolute/path/to/agent-relay/integrations/claude-package/lib/prompt-hook.js\"",
-        "timeout": 30
-      }]
-    }]
-  }
-}
+```sh
+claude plugin marketplace add . --scope user
+claude plugin install agent-relay@agent-relay-local --scope user
 ```
+
+The plugin registers its UserPromptSubmit hook, six Relay MCP tools and the `/agent-relay:handoff` skill. Remove earlier manual registrations of the same hook to avoid duplicate handoffs.
 
 The hook reuses the Claude process's `ANTHROPIC_BASE_URL` and `ANTHROPIC_AUTH_TOKEN` or `ANTHROPIC_API_KEY`. Model selection: `AGENT_RELAY_TOPIC_MODEL`, `ANTHROPIC_SMALL_FAST_MODEL`, `ANTHROPIC_DEFAULT_HAIKU_MODEL`, then `ANTHROPIC_MODEL`. Set the topic model in your own settings if needed; no provider or model is bundled.
 

@@ -1,0 +1,16 @@
+{
+  "name": "agent-relay-local",
+  "owner": {
+    "name": "Agent Relay"
+  },
+  "plugins": [
+    {
+      "name": "agent-relay",
+      "source": "./integrations/claude-package",
+      "description": "Claude Code session handoffs and Relay MCP controls"
+    }
+  ],
+  "metadata": {
+    "description": "Local Claude Code distribution of Agent Relay"
+  }
+}

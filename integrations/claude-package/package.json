@@ -1,11 +1,23 @@
 {
   "name": "agent-relay-claude-hook",
-  "version": "0.1.0",
+  "version": "0.1.4",
   "private": true,
-  "description": "Task-continuity-aware Claude Code UserPromptSubmit hook",
+  "description": "Agent Relay for Claude Code",
   "type": "module",
-  "exports": { "./topic-judge": "./lib/topic-judge.js" },
-  "files": ["lib", "README.md", "LICENSE"],
+  "exports": {
+    "./topic-judge": "./lib/topic-judge.js"
+  },
+  "files": [
+    ".claude-plugin",
+    ".mcp.json",
+    "hooks",
+    "skills",
+    "lib",
+    "README.md",
+    "LICENSE"
+  ],
   "license": "MIT",
-  "engines": { "node": ">=20" }
+  "engines": {
+    "node": ">=22.13.0"
+  }
 }
